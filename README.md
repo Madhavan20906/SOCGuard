@@ -1,0 +1,111 @@
+# SOCGuard: ML battery state-of-charge with a real-time safety net, on QNX 8.0
+
+**Category:** Automotive & Mobility · **Target:** QNX SDP 8.0, x86_64 (VMware) · **Toolchain:** `qcc` (gcc_ntox86_64)
+
+ML models estimate battery state of charge (SOC) more accurately than classical filters on real, ageing cells. Nobody puts them in a production BMS because a neural network gives no timing guarantee and no safe behaviour when it hangs, crashes or returns garbage, and a BMS that goes silent can strand a vehicle or damage a pack.
+
+SOCGuard runs a GRU as the **primary** estimator and a 2-state EKF as a **guaranteed fallback**, each in its own QNX process. A real-time supervisor grades every inference against a hard 10 ms deadline. If the GRU misses a deadline, dies or hangs, the output switches to the EKF within one control period. The GRU is restarted, warmed up and readmitted automatically. The output never stops.
+
+This is the *simplex architecture* (an unverified high-performance controller guarded by a verified safe one). It is built from QNX microkernel primitives rather than added on top of the OS.
+
+## Demo
+
+`<YouTube link>`
+
+| Scenario | Command on target | What happens |
+|---|---|---|
+| Model crash | `slay soc_gru` | Kernel disconnect pulse → EKF takes over in < 1 period → GRU respawned, 100-step warm-up, readmitted |
+| Model hang | `slay -s SIGUSR1 soc_gru` | GRU stalls 300 ms → deadline misses → watchdog `SIGKILL` after 20 ticks → respawn |
+| Transient stall | `slay -s SIGUSR2 soc_gru` | 30 ms stall → 3 misses → EKF covers, no restart needed |
+| CPU overload, RT priorities | `./bin/bms_load -p 10 &` | Zero deadline misses, tick jitter stays in µs |
+| CPU overload, naive priorities | supervisor `-p 10 -w 10`, then load | Misses and ms-level jitter: why priority design matters |
+
+## Architecture
+
+```
+                    devctl (message pass)                 MsgReply(sample)        ┌──────────┐
+ ┌──────────────┐ ◄────────────────────── ┌──────────────────┐ ──────────────────► │ soc_gru  │ GRU, prio 35
+ │ bms_sensor   │                          │  bms_supervisor  │ ◄────────────────── └──────────┘
+ │ resource mgr │ ───────────────────────► │  prio 40, 100 Hz │   MsgSend(result)   ┌──────────┐
+ │/dev/bms/cell0│        sample            │  timer pulse     │ ◄─────────────────► │ soc_ekf  │ EKF, prio 35
+ └──────────────┘                          │  watchdog        │                     └──────────┘
+                                           │  arbitration     │ ── UDP ──► host dashboard
+                                           └──────────────────┘
+                     kernel: _PULSE_CODE_DISCONNECT when a worker process dies
+```
+
+**Reply-driven workers.** Workers `MsgSend()` their result and stay REPLY-blocked. The supervisor hands out the next sample with a non-blocking `MsgReply()`. The supervisor only ever Receives and Replies, so **no model can block the control loop**, however broken it is.
+
+## QNX-specific technology (where to look)
+
+| QNX feature | Use | File / function |
+|---|---|---|
+| Resource manager (`resmgr_attach`, `iofunc_*`) | Battery sensor at `/dev/bms/cell0`, with `read()` and a custom `devctl()` | `src/bms_sensor.c`: `io_read`, `io_devctl`, `main` |
+| Custom devctl (`__DIOF`, `_DEVCTL_DATA`) | Binary sample transfer to the RT loop | `include/bms_proto.h`, `bms_sensor.c: io_devctl` |
+| Native message passing (`MsgSend/Receive/Reply/Error`) | All supervisor ↔ worker traffic | `bms_supervisor.c: main, on_worker_msg, on_tick`; `worker_common.c: worker_main` |
+| `name_attach` / `name_open` | Service discovery | `bms_supervisor.c: main`, `worker_common.c` |
+| Disconnect + unblock pulses | Instant, kernel-guaranteed crash detection, no heartbeats | `bms_supervisor.c: on_pulse` |
+| `timer_create` + `SIGEV_PULSE` | 100 Hz tick delivered as a message | `bms_supervisor.c: main` |
+| `SCHED_FIFO` priorities + priority inheritance | Supervisor 40 > workers 35 > telemetry 20 > load 10. The sensor resmgr inherits the caller's priority. | all `set_prio` / `pthread_setschedparam` |
+| `ClockCycles()` + syspage `qtime` | ns-resolution latency and jitter histograms | `bms_supervisor.c: cyc2ns, hist_add` |
+| `posix_spawn` + `SIGKILL` watchdog | Process-level restart: a fault is contained to one address space | `bms_supervisor.c: spawn_worker, on_tick` |
+
+**Why QNX and not Linux:** fault isolation between the estimators and the supervisor comes from separate address spaces plus kernel-delivered disconnect pulses. The deadline grading and arbitration rely on deterministic `SCHED_FIFO` scheduling with priority inheritance through IPC. Both are first-class properties of the QNX microkernel, and both are what ISO 26262-style designs ask of a safety mechanism.
+
+## Results (measured on QNX 8.0, VMware x86_64)
+
+Copy these from the supervisor's `---- stats` output.
+
+| Condition | GRU latency p50 / p99 / max | Tick jitter p99 / max | Deadline misses |
+|---|---|---|---|
+| Idle | `__ / __ / __ µs` | `__ / __ µs` | `__` |
+| `bms_load` at prio 10, RT priorities | `__` | `__` | `__` |
+| `bms_load` at prio 10, naive priorities (`-p 10 -w 10`) | `__` | `__` | `__` |
+| `slay soc_gru`: time on fallback until readmitted | `__ s` (warm-up 100 steps = 1 s) | | |
+
+Host self-test (`make hosttest`): the C GRU matches PyTorch to **1.2e-7** max abs error over 600 streaming steps. Compute per step: GRU ≈ 1.3 µs, EKF ≈ 0.05 µs (x86 host).
+
+## Build and run
+
+**Requirements:** QNX SDP 8.0 (free via QNX Everywhere), a QNX 8.0 x86_64 target (VMware VM created with the QNX Toolkit for VS Code, or `mkqnximage --type=vmware`), Python 3.10+ on the host.
+
+```bash
+# 1. host: (re)train and export the model (optional: the weights are committed)
+pip install torch numpy scipy matplotlib
+python tools/make_synthetic.py --episodes 60 --seed 1 --out data/train.csv
+python tools/make_synthetic.py --episodes 1 --length 18000 --seed 99 --out data/cell_demo.csv
+python tools/train_gru.py --train data/train.csv --test data/cell_demo.csv --out model/gru.pt
+python tools/export_gru.py model/gru.pt --test data/cell_demo.csv
+make hosttest                     # proves the C port matches PyTorch
+
+# 2. host: cross-compile for QNX (after sourcing qnxsdp-env)
+make                              # -> bin/bms_sensor bms_supervisor soc_gru soc_ekf bms_load
+
+# 3. deploy to the target
+ssh root@<target-ip> mkdir -p socguard
+scp -r bin data scripts/run_demo.sh root@<target-ip>:socguard/
+
+# 4. host: start the dashboard
+python tools/dashboard.py --port 5005
+
+# 5. target (as root)
+cd socguard && sh run_demo.sh <host-ip>
+```
+
+## Data
+
+The default dataset is **simulated** (`tools/make_synthetic.py`: an equivalent-circuit cell with OCV curve, R0, one RC pair, ±5 % capacity spread, sensor noise). Because the EKF uses the same circuit structure, it is near-optimal on this data. The GRU's accuracy advantage appears on real cells. `tools/prepare_nasa.py` converts the NASA PCoE Li-ion Battery Data Set (B0005–B0018) into the same CSV format for training and replay.
+
+## Limitations and next steps
+
+- The sensor replays recorded data. A production port replaces `current_sample()` with an AFE driver (e.g. SPI/I2C on a Raspberry Pi 5 BSP). No client changes.
+- GRU warm-up after restart uses a zero hidden state. Checkpointing the hidden state to shared memory would cut the fallback window.
+- Next: adaptive partitioning budgets for the ML partition, and a third, diverse estimator for 2-out-of-3 voting.
+
+## Project history
+
+Created during the QNX Global Hackathon submission period (Nov 2 – Dec 15, 2026). All code in this repository was written for this submission. The GRU idea extends the author's earlier ESP32 SOC research, but the model, C port, QNX architecture and tooling are new.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

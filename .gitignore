@@ -1,0 +1,5 @@
+bin/
+__pycache__/
+data/train.csv
+*.kev
+model/gru.pt
