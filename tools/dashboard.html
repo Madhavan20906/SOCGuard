@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOCGuard: live supervisor</title>
+<style>
+:root{
+  --bg:#0D1520; --panel:#131F2D; --raised:#192A3C; --line:#22344A; --text:#E4ECF4; --muted:#8A9DB0;
+  --gru:#3DBE8B; --ekf:#F2A541; --hold:#EF5B5B; --ref:#8FA3B8; --out:#FFFFFF; --lat:#6CB4F0; --jit:#C99AF0;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --display:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--lat);outline-offset:2px;border-radius:4px}
+.app{max-width:1480px;margin:0 auto;padding:18px 24px 26px;display:grid;gap:16px}
+
+/* top bar */
+.bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:12px}
+.brand h1{font:650 22px/1 var(--display);margin:0;letter-spacing:-.01em}
+.brand p{margin:0;color:var(--muted)}
+.status{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
+.status .led{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.status.live .led{background:var(--gru);box-shadow:0 0 0 0 rgba(61,190,139,.6);animation:pulse 1.6s infinite}
+.status.demo{border-color:#5C4A22;background:#2A2416}
+.status.demo .led{background:var(--ekf)}
+.status.stale .led{background:var(--hold)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,190,139,.55)}70%{box-shadow:0 0 0 8px rgba(61,190,139,0)}100%{box-shadow:0 0 0 0 rgba(61,190,139,0)}}
+.spacer{flex:1}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg button{background:none;border:0;padding:5px 11px;border-radius:6px;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--text)}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}
+.btn:hover{background:var(--raised)}
+
+/* main grid */
+.top{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.readout{padding:20px 20px 18px;display:flex;flex-direction:column;gap:16px}
+.readout .lbl{color:var(--muted)}
+.soc{font:600 64px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.soc small{font-size:26px;color:var(--muted);margin-left:2px}
+.cell{position:relative;height:26px;border:2px solid #3A506A;border-radius:6px;padding:2px}
+.cell::after{content:"";position:absolute;right:-7px;top:7px;width:5px;height:8px;border-radius:0 2px 2px 0;background:#3A506A}
+.fill{height:100%;border-radius:3px;background:var(--gru);transition:width .25s linear,background-color .2s}
+.charge{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;background:var(--raised)}
+.charge .sw{width:12px;height:12px;border-radius:3px;flex:none}
+.charge b{display:block;font-size:15px}
+.charge span{color:var(--muted);font-size:13px}
+.err{color:var(--muted)}
+.err b{color:var(--text);font-variant-numeric:tabular-nums}
+.health{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.health li{display:flex;justify-content:space-between;gap:10px}
+.health .st{font-weight:600}
+
+.chart-wrap{padding:14px 16px 12px;display:flex;flex-direction:column;min-width:0}
+.chart-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.chart-head h2{font:600 15px var(--sans);margin:0}
+.legend{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.legend button{display:flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);border-radius:999px;padding:3px 10px;cursor:pointer;color:var(--muted)}
+.legend button[aria-pressed=true]{color:var(--text);border-color:#33485F}
+.legend i{width:14px;height:3px;border-radius:2px;display:block}
+.legend button[aria-pressed=false] i{opacity:.3}
+canvas{display:block;width:100%}
+#soc{height:330px}
+.ribbon-key{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-top:6px}
+.ribbon-key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.tile{padding:14px 16px}
+.tile .k{color:var(--muted)}
+.tile .v{font:600 30px/1.1 var(--display);margin-top:6px;font-variant-numeric:tabular-nums}
+.tile .v small{font-size:15px;color:var(--muted);margin-left:3px;font-weight:500}
+.tile .h{color:var(--muted);font-size:12.5px;margin-top:4px}
+.tile.bad .v{color:var(--hold)}
+
+.bottom{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+#tim{height:220px}
+.log{padding:14px 16px;display:flex;flex-direction:column;min-height:0}
+.log h2{font:600 15px var(--sans);margin:0 0 8px}
+.events{list-style:none;margin:0;padding:0;overflow:auto;max-height:228px;display:grid;gap:2px;align-content:start}
+.events li{display:grid;grid-template-columns:62px 12px 1fr;gap:8px;align-items:start;padding:6px 4px;border-radius:6px}
+.events li.new{background:var(--raised)}
+.events time{color:var(--muted);font-variant-numeric:tabular-nums}
+.events .mk{width:8px;height:8px;border-radius:50%;margin-top:6px}
+.events .empty{display:block;color:var(--muted);padding:6px 4px}
+
+.tip{position:fixed;pointer-events:none;background:#0A111A;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px;display:none;z-index:5;min-width:150px}
+.tip div{display:flex;justify-content:space-between;gap:14px}
+.tip b{font-variant-numeric:tabular-nums;font-weight:600}
+
+.waiting{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:20px}
+.waiting code{color:var(--text);background:var(--raised);padding:2px 6px;border-radius:4px}
+.rel{position:relative}
+
+@media (max-width:1050px){.top,.bottom{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <div class="brand"><h1>SOCGuard</h1><p>battery state-of-charge supervisor · QNX 8.0</p></div>
+    <div class="status" id="status" role="status"><span class="led"></span><span id="stxt">Connecting…</span></div>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Time window" id="win">
+      <button data-w="15" aria-pressed="false">15 s</button>
+      <button data-w="30" aria-pressed="true">30 s</button>
+      <button data-w="60" aria-pressed="false">60 s</button>
+    </div>
+    <button class="btn" id="pause" aria-pressed="false">Pause</button>
+  </div>
+
+  <div class="top">
+    <section class="panel readout" aria-label="Current output">
+      <div>
+        <div class="lbl">State of charge (output)</div>
+        <div class="soc" id="socv">--<small>%</small></div>
+      </div>
+      <div class="cell" aria-hidden="true"><div class="fill" id="fill" style="width:0%"></div></div>
+      <div class="charge" id="charge"><span class="sw" id="chsw" style="background:var(--muted)"></span>
+        <div><b id="chname">Waiting for data</b><span id="chdesc">The supervisor picks the output every 10 ms.</span></div></div>
+      <div class="err">Error vs reference <b id="errv">--</b></div>
+      <ul class="health" aria-label="Estimator health">
+        <li><span>GRU neural net</span><span class="st" id="hg">--</span></li>
+        <li><span>EKF fallback</span><span class="st" id="he">--</span></li>
+      </ul>
+    </section>
+
+    <section class="panel chart-wrap" aria-label="State of charge over time">
+      <div class="chart-head">
+        <h2>State of charge</h2>
+        <div class="legend" id="legend">
+          <button data-k="fused" aria-pressed="true"><i style="background:var(--out)"></i>Output</button>
+          <button data-k="gru" aria-pressed="true"><i style="background:var(--gru)"></i>GRU</button>
+          <button data-k="ekf" aria-pressed="true"><i style="background:var(--ekf)"></i>EKF</button>
+          <button data-k="ref" aria-pressed="true"><i style="background:var(--ref)"></i>Reference</button>
+        </div>
+      </div>
+      <div class="rel"><canvas id="soc" aria-label="SOC chart"></canvas>
+        <div class="waiting" id="wait"><div>Waiting for telemetry from the target.<br><br>On QNX run <code>./bin/bms_supervisor -u &lt;this-pc-ip&gt;:5005</code></div></div></div>
+      <div class="ribbon-key"><span style="--c:var(--gru)">GRU in charge</span><span style="--c:var(--ekf)">EKF fallback in charge</span><span style="--c:var(--hold)">holding last value</span></div>
+    </section>
+  </div>
+
+  <div class="tiles">
+    <section class="panel tile" id="t1"><div class="k">GRU response time</div><div class="v" id="v1">--</div><div class="h">slowest in the last second · deadline 10 ms</div></section>
+    <section class="panel tile" id="t2"><div class="k">Control-loop jitter</div><div class="v" id="v2">--</div><div class="h">worst tick deviation in the last second</div></section>
+    <section class="panel tile" id="t3"><div class="k">GRU deadline misses</div><div class="v" id="v3">--</div><div class="h">covered by the EKF on every tick</div></section>
+    <section class="panel tile" id="t4"><div class="k">GRU restarts</div><div class="v" id="v4">--</div><div class="h">crash or watchdog kill, then respawn</div></section>
+  </div>
+
+  <div class="bottom">
+    <section class="panel chart-wrap" aria-label="Timing">
+      <div class="chart-head"><h2>Timing (log scale)</h2>
+        <div class="legend"><button aria-pressed="true" disabled><i style="background:var(--lat)"></i>GRU response</button>
+          <button aria-pressed="true" disabled><i style="background:var(--jit)"></i>Loop jitter</button></div></div>
+      <canvas id="tim" aria-label="Timing chart"></canvas>
+    </section>
+    <section class="panel log" aria-label="Fault events">
+      <h2>What the supervisor did</h2>
+      <ul class="events" id="events"><li class="empty">Kill or hang the GRU (<code>slay soc_gru</code>) and the response shows up here.</li></ul>
+    </section>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {gru:css("--gru"),ekf:css("--ekf"),hold:css("--hold"),ref:css("--ref"),out:css("--out"),lat:css("--lat"),jit:css("--jit"),line:css("--line"),muted:css("--muted"),text:css("--text")};
+const SRCC = {GRU:C.gru, EKF:C.ekf, HOLD:C.hold};
+const MAXPTS = 60*50+200;
+const buf = []; let prev = null, winS = 30, paused = false, dirty = false, lastRx = 0, mode = "live", t0seq = null;
+const events = []; let missBurst = null, jitHigh = false;
+const show = {fused:true, gru:true, ekf:true, ref:true};
+const $ = id => document.getElementById(id);
+
+/* ---------- data in ---------- */
+const es = new EventSource("/events");
+es.addEventListener("hello", e => { const h = JSON.parse(e.data); mode = h.mode; setStatus(); });
+es.onmessage = e => { for (const m of JSON.parse(e.data)) ingest(m); dirty = true; lastRx = performance.now(); };
+es.onerror = () => setStatus(true);
+
+function ingest(m){
+  if (t0seq === null || m.seq < (buf.length ? buf[buf.length-1].seq : 0) - 1000){ t0seq = m.seq; buf.length = 0; prev = null; }
+  m.t = (m.seq - t0seq) / 100;
+  buf.push(m); if (buf.length > MAXPTS) buf.shift();
+  detect(m); prev = m;
+}
+
+let flap = null, restarted = false;
+function addEvent(m, text, color, pin = true){
+  const e = {t:m.t, seq:m.seq, text, color, at:Date.now(), pin};
+  events.unshift(e);
+  if (events.length > 60) events.pop();
+  renderEvents();
+  return e;
+}
+function detect(m){
+  if (!prev) return;
+  if (m.rst_gru > prev.rst_gru){
+    restarted = true;
+    addEvent(m, "Kernel reported soc_gru gone. Supervisor respawned it; the EKF covers its warm-up.", C.hold);
+  }
+  if (m.miss_gru > prev.miss_gru){
+    if (!missBurst || m.t - missBurst.last > 1){ missBurst = {n:0, ev:addEvent(m, "", C.ekf, false)}; }
+    missBurst.last = m.t;
+    missBurst.n += m.miss_gru - prev.miss_gru;
+    missBurst.ev.text = `GRU missed ${missBurst.n} deadline${missBurst.n>1?"s":""} (10 ms). The EKF answered each of those ticks.`;
+    renderEvents();
+  }
+  if (m.src !== prev.src){
+    if (flap && m.t - flap.last < 1.0){            // rapid alternation: one summarised entry
+      flap.n++; flap.last = m.t;
+      if (flap.n === 2) flap.ev.color = C.ekf;
+      flap.ev.text = `Output alternated ${flap.n} times between GRU and EKF over ${(m.t - flap.t).toFixed(1)} s: each late GRU answer was replaced by the EKF.`;
+      renderEvents(); return;
+    }
+    let ev;
+    if (m.src === "GRU"){
+      ev = addEvent(m, restarted ? "GRU warmed up and readmitted as the output." : "GRU on time again; readmitted as the output.", C.gru);
+      restarted = false;
+    } else if (m.src === "EKF") ev = addEvent(m, "Output switched to the EKF fallback within one 10 ms period.", C.ekf);
+    else ev = addEvent(m, "No fresh estimate: holding the last value.", C.hold);
+    flap = {t:m.t, last:m.t, n:1, ev};
+  }
+  if (!jitHigh && m.jit_max_us > 1000){ jitHigh = true; addEvent(m, `Loop jitter above 1 ms (${(m.jit_max_us/1000).toFixed(1)} ms). The control loop is being delayed: check priorities.`, C.jit); }
+  if (jitHigh && m.jit_max_us < 300) jitHigh = false;
+}
+
+/* ---------- status ---------- */
+function setStatus(err){
+  const s = $("status"), t = $("stxt");
+  s.className = "status";
+  const stale = performance.now() - lastRx > 2000;
+  if (mode === "demo"){ s.classList.add("demo"); t.textContent = "Demo: simulated telemetry, not from a target"; return; }
+  if (err || (lastRx && stale)){ s.classList.add("stale"); t.textContent = lastRx ? "No telemetry for 2 s" : "Waiting for target"; return; }
+  if (!lastRx){ t.textContent = "Waiting for target"; return; }
+  s.classList.add("live"); t.textContent = mode === "replay" ? "Replaying a recorded run" : "Live from QNX target";
+}
+setInterval(setStatus, 1000);
+
+/* ---------- canvas helpers ---------- */
+function setup(cv){
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width*d) || cv.height !== Math.round(r.height*d)){ cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d); }
+  const g = cv.getContext("2d"); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,r.width,r.height);
+  return [g, r.width, r.height];
+}
+function visible(){
+  if (!buf.length) return [];
+  const tEnd = buf[buf.length-1].t, tStart = tEnd - winS;
+  let i = buf.length - 1; while (i > 0 && buf[i-1].t >= tStart) i--;
+  return buf.slice(i);
+}
+
+/* ---------- SOC chart ---------- */
+const PADL = 44, PADR = 10, PADT = 8, RIB = 12;
+function drawSOC(pts){
+  const [g, W, H] = setup($("soc"));
+  const plotH = H - PADT - 26 - RIB - 8;
+  if (!pts.length) return;
+  const tEnd = pts[pts.length-1].t, tStart = tEnd - winS;
+  let lo = 1, hi = 0;
+  for (const p of pts) for (const k of ["fused","gru","ekf","ref"]) if (show[k]){ lo = Math.min(lo, p[k]); hi = Math.max(hi, p[k]); }
+  const span = Math.max(hi - lo, 0.04); lo = Math.max(0, lo - span*0.25); hi = Math.min(1, hi + span*0.25);
+  const X = t => PADL + (t - tStart) / winS * (W - PADL - PADR);
+  const Y = v => PADT + (1 - (v - lo) / (hi - lo)) * plotH;
+  g.font = "12px " + css("--sans"); g.fillStyle = C.muted; g.strokeStyle = C.line; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++){
+    const v = lo + (hi - lo) * i / 4, y = Y(v);
+    g.beginPath(); g.moveTo(PADL, y); g.lineTo(W - PADR, y); g.stroke();
+    g.textAlign = "right"; g.fillText((v*100).toFixed(1) + "%", PADL - 6, y + 4);
+  }
+  const ribY = PADT + plotH + 8;
+  for (let s = Math.ceil(tStart/5)*5; s <= tEnd; s += 5){
+    g.textAlign = "center"; g.fillText((s - tEnd).toFixed(0) + " s", X(s), ribY + RIB + 17);
+  }
+  // fault pins
+  for (const e of events){
+    if (e.t < tStart || !e.pin) continue;
+    const x = X(e.t); g.strokeStyle = e.color; g.globalAlpha = .55; g.setLineDash([3,4]);
+    g.beginPath(); g.moveTo(x, PADT); g.lineTo(x, PADT + plotH); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  const line = (k, col, w, dash) => {
+    if (!show[k]) return; g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []);
+    g.beginPath(); pts.forEach((p, i) => { const x = X(p.t), y = Y(p[k]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
+  };
+  g.globalAlpha = .9; line("ref", C.ref, 1.2, [5,4]); g.globalAlpha = .6; line("ekf", C.ekf, 1.2); line("gru", C.gru, 1.2); g.globalAlpha = 1; line("fused", C.out, 2.2);
+  // source ribbon
+  let s0 = 0;
+  for (let i = 1; i <= pts.length; i++){
+    if (i === pts.length || pts[i].src !== pts[s0].src){
+      g.fillStyle = SRCC[pts[s0].src] || C.muted;
+      const x0 = X(pts[s0].t), x1 = i < pts.length ? X(pts[i].t) : W - PADR;
+      g.fillRect(x0, ribY, Math.max(1, x1 - x0), RIB); s0 = i;
+    }
+  }
+  drawSOC.map = {X, Y, tStart, plotH, pts};
+}
+
+/* ---------- timing chart ---------- */
+function drawTim(pts){
+  const [g, W, H] = setup($("tim"));
+  if (!pts.length) return;
+  const tEnd = pts[pts.length-1].t, tStart = tEnd - winS, plotH = H - 28;
+  const X = t => PADL + (t - tStart) / winS * (W - PADL - PADR);
+  const lmin = 0, lmax = 5;   // 1 us .. 100 ms
+  const Y = us => 6 + (1 - (Math.log10(Math.max(us, 1)) - lmin) / (lmax - lmin)) * (plotH - 6);
+  g.font = "12px " + css("--sans"); g.fillStyle = C.muted; g.strokeStyle = C.line; g.lineWidth = 1; g.textAlign = "right";
+  [[1,"1 µs"],[10,"10 µs"],[100,"100 µs"],[1000,"1 ms"],[10000,"10 ms"],[100000,"100 ms"]].forEach(([v,l]) => {
+    const y = Y(v); g.beginPath(); g.moveTo(PADL, y); g.lineTo(W - PADR, y); g.stroke(); g.fillText(l, PADL - 6, y + 4); });
+  g.strokeStyle = C.hold; g.setLineDash([6,4]); g.beginPath(); g.moveTo(PADL, Y(10000)); g.lineTo(W - PADR, Y(10000)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = C.hold; g.textAlign = "left"; g.fillText("deadline", W - PADR - 58, Y(10000) - 5);
+  const line = (k, col) => { g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); let on = false;
+    pts.forEach(p => { const v = p[k]; if (!v){ on = false; return; } const x = X(p.t), y = Y(v); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }); g.stroke(); };
+  line("jit_max_us", C.jit); line("lat_gru_us", C.lat);
+  g.fillStyle = C.muted; g.textAlign = "center";
+  for (let s = Math.ceil(tStart/5)*5; s <= tEnd; s += 5) g.fillText((s - tEnd).toFixed(0) + " s", X(s), H - 6);
+}
+
+/* ---------- readouts ---------- */
+const fmtUs = us => us >= 1000 ? [(us/1000).toFixed(us >= 10000 ? 0 : 1), "ms"] : [Math.round(us), "µs"];
+function readouts(pts){
+  const m = buf[buf.length-1]; if (!m) return;
+  $("wait").style.display = "none";
+  $("socv").innerHTML = `${(m.fused*100).toFixed(1)}<small>%</small>`;
+  const f = $("fill"); f.style.width = (m.fused*100).toFixed(1) + "%"; f.style.background = SRCC[m.src] || C.muted;
+  const names = {GRU:["GRU neural net in charge","Primary estimator, fresh and warmed up."], EKF:["EKF fallback in charge","GRU is down, late or warming up."], HOLD:["Holding last value","No fresh estimate this tick."]};
+  const [n, d] = names[m.src] || ["--",""];
+  $("chname").textContent = n; $("chdesc").textContent = d; $("chsw").style.background = SRCC[m.src];
+  $("errv").textContent = (Math.abs(m.fused - m.ref)*100).toFixed(2) + " pts";
+  const hg = $("hg");
+  if (m.gru_ok){ hg.textContent = "healthy"; hg.style.color = C.gru; }
+  else if (m.lat_gru_us === 0){ hg.textContent = "restarting"; hg.style.color = C.hold; }
+  else { hg.textContent = "not trusted"; hg.style.color = C.ekf; }
+  const he = $("he"); he.textContent = m.ekf_ok ? "healthy" : "late"; he.style.color = m.ekf_ok ? C.gru : C.hold;
+  const last1 = pts.filter(p => p.t > m.t - 1);
+  const latMax = Math.max(0, ...last1.map(p => p.lat_gru_us || 0));
+  const [lv, lu] = fmtUs(latMax); $("v1").innerHTML = `${lv}<small>${lu}</small>`; $("t1").classList.toggle("bad", latMax > 10000);
+  const [jv, ju] = fmtUs(m.jit_max_us); $("v2").innerHTML = `${jv}<small>${ju}</small>`; $("t2").classList.toggle("bad", m.jit_max_us > 1000);
+  $("v3").textContent = m.miss_gru; $("t3").classList.toggle("bad", m.miss_gru > 0);
+  $("v4").textContent = m.rst_gru;
+}
+
+function renderEvents(){
+  const ul = $("events");
+  if (!events.length) return;
+  const now = Date.now();
+  ul.innerHTML = events.map(e => `<li class="${now - e.at < 4000 ? "new" : ""}"><time>${e.t.toFixed(1)} s</time><span class="mk" style="background:${e.color}"></span><span>${e.text}</span></li>`).join("");
+}
+
+/* ---------- loop ---------- */
+function frame(){
+  if (dirty && !paused){ dirty = false; const pts = visible(); drawSOC(pts); drawTim(pts); readouts(pts); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setInterval(renderEvents, 2000);
+addEventListener("resize", () => dirty = true);
+
+/* ---------- controls ---------- */
+document.querySelectorAll("#win button").forEach(b => b.onclick = () => {
+  winS = +b.dataset.w; document.querySelectorAll("#win button").forEach(x => x.setAttribute("aria-pressed", x === b)); dirty = true; });
+$("pause").onclick = e => { paused = !paused; e.target.setAttribute("aria-pressed", paused); e.target.textContent = paused ? "Resume" : "Pause"; dirty = true; };
+document.querySelectorAll("#legend button").forEach(b => b.onclick = () => {
+  show[b.dataset.k] = !show[b.dataset.k]; b.setAttribute("aria-pressed", show[b.dataset.k]); dirty = true; });
+
+/* hover readout */
+const tip = $("tip");
+$("soc").addEventListener("mousemove", ev => {
+  const mp = drawSOC.map; if (!mp || !mp.pts.length){ tip.style.display = "none"; return; }
+  const r = ev.target.getBoundingClientRect(), x = ev.clientX - r.left;
+  let best = mp.pts[0], bd = 1e9; for (const p of mp.pts){ const d = Math.abs(mp.X(p.t) - x); if (d < bd){ bd = d; best = p; } }
+  tip.innerHTML = `<div><span>${(best.t - mp.pts[mp.pts.length-1].t).toFixed(1)} s</span><b style="color:${SRCC[best.src]}">${best.src}</b></div>` +
+    [["Output","fused"],["GRU","gru"],["EKF","ekf"],["Reference","ref"]].map(([n,k]) => `<div><span>${n}</span><b>${(best[k]*100).toFixed(2)}%</b></div>`).join("");
+  tip.style.display = "block"; tip.style.left = (ev.clientX + 14) + "px"; tip.style.top = (ev.clientY + 14) + "px";
+});
+$("soc").addEventListener("mouseleave", () => tip.style.display = "none");
+</script>
+</body>
+</html>

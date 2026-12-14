@@ -24,7 +24,9 @@ SOCGuard runs a **GRU neural network as the primary SOC estimator** and a **2-st
 - kills a hung model with a **watchdog** after 20 missed deadlines and **respawns** it;
 - keeps the EKF in charge during the GRU's 100-step **warm-up** and readmits it automatically.
 
-The output never stops. Battery data comes from a **resource manager at `/dev/bms/cell0`** (`cat` it, or read it with a custom `devctl()`), and a live dashboard shows SOC, the active source and timing health.
+The output never stops. Battery data comes from a **resource manager at `/dev/bms/cell0`** (`cat` it, or read it with a custom `devctl()`).
+
+A **live browser dashboard** shows the output SOC, which estimator is in charge (a 10 ms-resolution ribbon with fault events pinned on the chart), GRU response time and loop jitter against the 10 ms deadline, and a plain-language log of what the supervisor did.
 
 Demo scenarios (all live in the video): model crash, model hang, transient stall, CPU overload with real-time priorities, and CPU overload with naive priorities.
 
@@ -33,7 +35,7 @@ Demo scenarios (all live in the video): model crash, model hang, transient stall
 - **bms_supervisor**: a `name_attach()` server. `timer_create()` + `SIGEV_PULSE` delivers the tick as a message. **Reply-driven workers**: each model `MsgSend()`s its result and stays REPLY-blocked, and the supervisor hands out the next sample with a non-blocking `MsgReply()`. Because the supervisor only Receives and Replies, a broken model can never block the control loop. `_PULSE_CODE_DISCONNECT` gives crash detection; `posix_spawn` + `SIGKILL` give restart.
 - **soc_gru / soc_ekf**: the GRU was trained in PyTorch and exported to **plain C99** (no runtime, no heap, fixed work per step). `make hosttest` proves the C port matches PyTorch to **1.2e-7**.
 - **Timing**: `ClockCycles()` + syspage `qtime` for nanosecond latency histograms; `SCHED_FIFO` priorities (supervisor 40 > models 35 > telemetry 20 > load 10) with priority inheritance through message passing.
-- **Dashboard**: Python/matplotlib over UDP, fed by a lock-free ring from a low-priority telemetry thread so networking never touches the real-time path.
+- **Dashboard**: a zero-dependency browser UI (Python stdlib server + Server-Sent Events + canvas), fed over UDP by a lock-free ring and a low-priority telemetry thread, so networking never touches the real-time path. Record and replay built in.
 
 ## Results (QNX 8.0, VMware x86_64)
 | Condition | GRU latency p99 / max | Tick jitter p99 / max | Deadline misses |

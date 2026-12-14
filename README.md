@@ -2,6 +2,8 @@
 
 **Category:** Automotive & Mobility · **Target:** QNX SDP 8.0, x86_64 (VMware) · **Toolchain:** `qcc` (gcc_ntox86_64)
 
+![SOCGuard dashboard (UI preview in --demo mode; replace with a screenshot from the QNX target)](docs/dashboard-demo-preview.png)
+
 ML models estimate battery state of charge (SOC) more accurately than classical filters on real, ageing cells. Nobody puts them in a production BMS because a neural network gives no timing guarantee and no safe behaviour when it hangs, crashes or returns garbage, and a BMS that goes silent can strand a vehicle or damage a pack.
 
 SOCGuard runs a GRU as the **primary** estimator and a 2-state EKF as a **guaranteed fallback**, each in its own QNX process. A real-time supervisor grades every inference against a hard 10 ms deadline. If the GRU misses a deadline, dies or hangs, the output switches to the EKF within one control period. The GRU is restarted, warmed up and readmitted automatically. The output never stops.
@@ -71,7 +73,7 @@ Host self-test (`make hosttest`): the C GRU matches PyTorch to **1.2e-7** max ab
 
 ```bash
 # 1. host: (re)train and export the model (optional: the weights are committed)
-pip install torch numpy scipy matplotlib
+pip install torch numpy scipy
 python tools/make_synthetic.py --episodes 60 --seed 1 --out data/train.csv
 python tools/make_synthetic.py --episodes 1 --length 18000 --seed 99 --out data/cell_demo.csv
 python tools/train_gru.py --train data/train.csv --test data/cell_demo.csv --out model/gru.pt
@@ -85,14 +87,29 @@ make                              # -> bin/bms_sensor bms_supervisor soc_gru soc
 ssh root@<target-ip> mkdir -p socguard
 scp -r bin data scripts/run_demo.sh root@<target-ip>:socguard/
 
-# 4. host: start the dashboard
-python tools/dashboard.py --port 5005
+# 4. host: start the live dashboard (Python standard library only; opens http://localhost:8050)
+python tools/dashboard.py --log run.csv
+#    preview the UI without a target:  python tools/dashboard.py --demo   (clearly labelled as simulated)
+#    replay a recorded run:            python tools/dashboard.py --replay run.csv
 
 # 5. target (as root)
 cd socguard && sh run_demo.sh <host-ip>
 ```
 
+## Live dashboard
+
+A browser dashboard (`tools/dashboard.py` + `dashboard.html`, no dependencies) shows:
+- the output SOC and which estimator is in charge;
+- a 10 ms-resolution source ribbon under the SOC chart, with fault events pinned on it;
+- GRU response time and control-loop jitter on a log scale against the 10 ms deadline;
+- deadline misses and restarts;
+- a plain-language log of what the supervisor did ("Kernel reported soc_gru gone. Supervisor respawned it; the EKF covers its warm-up.").
+
+It is fed by the supervisor's low-priority telemetry thread over UDP, so the dashboard can never disturb the real-time path. `--log` records a run; `--replay` plays it back.
+
 ## Data
+
+The sensor replays one dataset row (1 s of battery time) per 10 ms tick, i.e. **100× faster than real time**, so a full charge cycle fits in a short demo. The control-loop timing is real; only the battery's clock is compressed.
 
 The default dataset is **simulated** (`tools/make_synthetic.py`: an equivalent-circuit cell with OCV curve, R0, one RC pair, ±5 % capacity spread, sensor noise). Because the EKF uses the same circuit structure, it is near-optimal on this data. The GRU's accuracy advantage appears on real cells. `tools/prepare_nasa.py` converts the NASA PCoE Li-ion Battery Data Set (B0005–B0018) into the same CSV format for training and replay.
 
