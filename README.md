@@ -157,12 +157,12 @@ All three are first-class properties of the QNX microkernel, and they are what I
 
 **Second, independent session** (the live recording in the video; full logs from the target):
 
-| Condition | GRU latency p50 / p99 | Deadline misses | Supervisor events |
+| Condition | GRU latency | Deadline misses | Supervisor events |
 |---|---|---|---|
-| Real-time priorities, through a crash, a hang and the CPU hog | 16 / 173 µs | 20 of 15,570 ticks, all during the injected hang | `KERNEL: soc_gru connection lost -> respawning`; `WATCHDOG: soc_gru missed 20 deadlines in a row -> SIGKILL`; restarts 2, watchdog kills 1 |
-| Same hog, naive priorities | 3,104 / 10,508 µs | 266 of 2,728 ticks (9.8 %) | output flapped GRU ↔ HOLD on every late tick |
+| Real-time priorities, through a crash, a hang and the CPU hog | p50 16–29 µs across the stats blocks | 20, all during the injected hang | `KERNEL: soc_gru connection lost -> respawning`; `WATCHDOG: soc_gru missed 20 deadlines in a row -> SIGKILL`; restarts 2, watchdog kills 1 |
+| Same hog, naive priorities | p50 3,104 µs | 266 | output flapped GRU ↔ HOLD on every late tick |
 
-**What this shows.** With real-time priorities, a CPU hog on every core does not touch the estimators: GRU p99 stays below 0.2 ms, about 2 % of the deadline. Put the *same code* at the hog's priority and the median rises about 200× to 3 ms, and roughly one deadline in ten is missed. The code did not change; only the priority design did. Two separate sessions on different days agree.
+**What this shows.** With real-time priorities, a CPU hog on every core does not touch the estimators: GRU p99 stays at 39 µs, under 0.5 % of the deadline. Put the *same code* at the hog's priority and the median rises about 275× to 3 ms, and 11.9 % of deadlines are missed. The code did not change; only the priority design did. Two separate sessions on different days agree.
 
 ¹ **Honest caveat: this is a VM on a Windows laptop.** VMware occasionally pauses the whole guest (the 320 ms tick). When that happens, both estimators miss the same tick, the supervisor holds the last output for that tick and recovers on the next one. Both misses under real-time load were of this kind. Bare-metal QNX hardware does not have these pauses.
 
