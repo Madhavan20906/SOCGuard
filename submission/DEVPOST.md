@@ -40,11 +40,15 @@ Demo scenarios (all live in the video): model crash, model hang, transient stall
 ## Results (QNX 8.0, VMware x86_64)
 | Condition | GRU latency p99 / max | Tick jitter p99 / max | Deadline misses |
 |---|---|---|---|
-| Idle | [FILL] | [FILL] | [FILL] |
-| CPU hog on all cores, RT priorities | [FILL] | [FILL] | [FILL] |
-| CPU hog, naive priorities | [FILL] | [FILL] | [FILL] |
+| Idle | 112 / 641 µs | 1.8 / 10.9 ms | 0 / 1,065 ticks |
+| CPU hog on all cores, RT priorities | 39 / 1,433 µs | 4.1 / 320 ms* | 2 / 3,686 ticks (0.05 %)* |
+| CPU hog, naive priorities | 15,047 / 20,516 µs | 5.3 / 7.0 ms | 123 / 1,033 ticks (11.9 %) |
 
-Crash → fallback: [FILL] ms. Crash → GRU readmitted: [FILL] s. SOC accuracy: GRU 0.26 % RMSE, EKF 0.24 % RMSE (streaming).
+Same code, same load: real-time priorities keep the GRU median at 11 µs; naive priorities push it to 3 ms and miss one deadline in eight.
+
+*Measured in a VMware VM on a Windows laptop. VMware occasionally pauses the whole guest (the 320 ms tick); both misses under RT load are of that kind, and the supervisor held its last output for that one tick.
+
+Crash → fallback: within one 10 ms control period (kernel disconnect pulse). Crash → GRU readmitted: ≈ 1 s (100-step warm-up), with no tick left without an output. SOC accuracy: GRU 0.26 % RMSE, EKF 0.24 % RMSE (streaming).
 
 ## Challenges
 - **Making sure a hung model can't block the loop.** My first design had the supervisor `MsgSend()` to each model with a timeout. But on a channel with unblock pulses, a REPLY-blocked client is only released when the server replies, so a hung server would block the supervisor. Inverting the relationship (models are clients, the supervisor never sends) removed the problem by design.

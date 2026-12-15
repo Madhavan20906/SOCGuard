@@ -19,8 +19,8 @@ This is the *simplex architecture* (an unverified high-performance controller gu
 | Model crash | `slay soc_gru` | Kernel disconnect pulse → EKF takes over in < 1 period → GRU respawned, 100-step warm-up, readmitted |
 | Model hang | `slay -s SIGUSR1 soc_gru` | GRU stalls 300 ms → deadline misses → watchdog `SIGKILL` after 20 ticks → respawn |
 | Transient stall | `slay -s SIGUSR2 soc_gru` | 30 ms stall → 3 misses → EKF covers, no restart needed |
-| CPU overload, RT priorities | `./bin/bms_load -p 10 &` | Zero deadline misses, tick jitter stays in µs |
-| CPU overload, naive priorities | supervisor `-p 10 -w 10`, then load | Misses and ms-level jitter: why priority design matters |
+| CPU overload, RT priorities | `./bin/bms_load -p 10 &` | GRU latency unchanged (p50 ~10 µs); 2 misses in 3,686 ticks, both from VM pauses |
+| CPU overload, naive priorities | supervisor `-p 10 -w 10`, then load | GRU p50 jumps to 3 ms, 12 % of deadlines missed: why priority design matters |
 
 ## Architecture
 
@@ -56,14 +56,18 @@ This is the *simplex architecture* (an unverified high-performance controller gu
 
 ## Results (measured on QNX 8.0, VMware x86_64)
 
-Copy these from the supervisor's `---- stats` output.
+Each row is a fresh supervisor run; numbers are the last `---- stats` block. 100 Hz loop, 10 ms deadline.
 
 | Condition | GRU latency p50 / p99 / max | Tick jitter p99 / max | Deadline misses |
 |---|---|---|---|
-| Idle | `__ / __ / __ µs` | `__ / __ µs` | `__` |
-| `bms_load` at prio 10, RT priorities | `__` | `__` | `__` |
-| `bms_load` at prio 10, naive priorities (`-p 10 -w 10`) | `__` | `__` | `__` |
-| `slay soc_gru`: time on fallback until readmitted | `__ s` (warm-up 100 steps = 1 s) | | |
+| Idle | 17 / 112 / 641 µs | 1.8 / 10.9 ms | **0** / 1,065 ticks |
+| `bms_load` at prio 10, RT priorities (supervisor 40, workers 35) | 11 / 39 / 1,433 µs | 4.1 / 320 ms ¹ | **2** / 3,686 ticks (0.05 %) ¹ |
+| `bms_load` at prio 10, naive priorities (`-p 10 -w 10`) | 3,042 / 15,047 / 20,516 µs | 5.3 / 7.0 ms | **123** / 1,033 ticks (11.9 %), 45 late |
+| `slay soc_gru`: time on fallback until readmitted | ≈ 1 s (100-step warm-up) | | 0 ticks without an output |
+
+**What this shows.** With real-time priorities, a CPU hog on every core does not touch the estimators: GRU p99 stays at 39 µs (it is even lower than idle, because the busy vCPUs never drop into idle states). Put the same code at the hog's priority and the median latency rises ~300×, to 3 ms, and one deadline in eight is missed. The code did not change; only the priority design did.
+
+¹ **Honest caveat: this is a VM on a Windows laptop.** Windows still reports a hypervisor present, so VMware occasionally pauses the whole guest (the 320 ms tick). When that happens both estimators miss the same tick, the supervisor holds the last output for that tick and recovers on the next one. Both misses under RT load are of this kind. On bare-metal QNX hardware these pauses do not exist.
 
 Host self-test (`make hosttest`): the C GRU matches PyTorch to **1.2e-7** max abs error over 600 streaming steps. Compute per step: GRU ≈ 1.3 µs, EKF ≈ 0.05 µs (x86 host).
 
