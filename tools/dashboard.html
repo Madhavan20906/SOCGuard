@@ -149,7 +149,7 @@ canvas{display:block;width:100%}
   <div class="tiles">
     <section class="panel tile" id="t1"><div class="k">GRU response time</div><div class="v" id="v1">--</div><div class="h">slowest in the last second · deadline 10 ms</div></section>
     <section class="panel tile" id="t2"><div class="k">Control-loop jitter</div><div class="v" id="v2">--</div><div class="h">worst tick deviation in the last second</div></section>
-    <section class="panel tile" id="t3"><div class="k">GRU deadline misses</div><div class="v" id="v3">--</div><div class="h">covered by the EKF on every tick</div></section>
+    <section class="panel tile" id="t3"><div class="k">GRU deadline misses</div><div class="v" id="v3">--</div><div class="h">each one covered by the EKF or the held value</div></section>
     <section class="panel tile" id="t4"><div class="k">GRU restarts</div><div class="v" id="v4">--</div><div class="h">crash or watchdog kill, then respawn</div></section>
   </div>
 
@@ -209,14 +209,20 @@ function detect(m){
     if (!missBurst || m.t - missBurst.last > 1){ missBurst = {n:0, ev:addEvent(m, "", C.ekf, false)}; }
     missBurst.last = m.t;
     missBurst.n += m.miss_gru - prev.miss_gru;
-    missBurst.ev.text = `GRU missed ${missBurst.n} deadline${missBurst.n>1?"s":""} (10 ms). The EKF answered each of those ticks.`;
+    const both = m.miss_ekf > prev.miss_ekf;
+    missBurst.ev.text = `GRU missed ${missBurst.n} deadline${missBurst.n>1?"s":""} (10 ms). ` +
+      (both ? "The EKF was late on the same tick, so the output held its last value." : "The EKF answered each of those ticks.");
     renderEvents();
   }
   if (m.src !== prev.src){
     if (flap && m.t - flap.last < 1.0){            // rapid alternation: one summarised entry
-      flap.n++; flap.last = m.t;
+      flap.n++; flap.last = m.t; flap.srcs.add(m.src);
       if (flap.n === 2) flap.ev.color = C.ekf;
-      flap.ev.text = `Output alternated ${flap.n} times between GRU and EKF over ${(m.t - flap.t).toFixed(1)} s: each late GRU answer was replaced by the EKF.`;
+      const held = flap.srcs.has("HOLD"), viaEkf = flap.srcs.has("EKF");
+      const how = held && viaEkf ? "the EKF or the last value covered each late tick"
+                : held ? "both estimators were late on the same ticks (the whole VM was paused by the host), so the output held its last value"
+                : "each late GRU answer was replaced by the EKF";
+      flap.ev.text = `Output switched ${flap.n} times in ${Math.max(0.1, m.t - flap.t).toFixed(1)} s: ${how}.`;
       renderEvents(); return;
     }
     let ev;
@@ -224,8 +230,8 @@ function detect(m){
       ev = addEvent(m, restarted ? "GRU warmed up and readmitted as the output." : "GRU on time again; readmitted as the output.", C.gru);
       restarted = false;
     } else if (m.src === "EKF") ev = addEvent(m, "Output switched to the EKF fallback within one 10 ms period.", C.ekf);
-    else ev = addEvent(m, "No fresh estimate: holding the last value.", C.hold);
-    flap = {t:m.t, last:m.t, n:1, ev};
+    else ev = addEvent(m, "Both estimators missed this 10 ms tick (the whole VM was delayed). The output held its last value instead of stopping.", C.hold);
+    flap = {t:m.t, last:m.t, n:1, ev, srcs:new Set([m.src])};
   }
   if (!jitHigh && m.jit_max_us > 1000){ jitHigh = true; addEvent(m, `Loop jitter above 1 ms (${(m.jit_max_us/1000).toFixed(1)} ms). The control loop is being delayed: check priorities.`, C.jit); }
   if (jitHigh && m.jit_max_us < 300) jitHigh = false;
