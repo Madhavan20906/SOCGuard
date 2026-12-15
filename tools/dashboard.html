@@ -87,7 +87,7 @@ h1{font-size:25px;line-height:1}
 .lamp.on .drv{visibility:visible}
 .stale .lamp.on{background:none;color:var(--text)}
 .stale .lamp.on :is(.role,.num,.num b,.st){color:var(--muted)}
-.stale :is(.soc .big,.st){color:var(--muted)}
+.stale :is(.soc .big,.st,.read .v,.err b){color:var(--muted)}
 .stale .lamp .drv{visibility:hidden}
 
 /* charts */
@@ -107,7 +107,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-rad
 .msg b{font:600 25px/1.2 var(--din);color:var(--text)}
 .msg[hidden],.lost[hidden],.tip[hidden]{display:none}
 code{font:13px var(--mono);color:var(--text);overflow-wrap:anywhere}
-.lost{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:12px 16px;background:var(--fault);color:light-dark(#fff,#17060A);border-radius:4px;font-weight:600}
+.stale .head p{display:none}
+.lost{padding:4px 12px;background:var(--fault);color:light-dark(#fff,#17060A);border-radius:4px;font-weight:600}
 
 .bottom{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;min-height:0}
 .reads{min-height:56px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
@@ -134,6 +135,7 @@ code{font:13px var(--mono);color:var(--text);overflow-wrap:anywhere}
 .tip div:first-child,.tip .sep{border-bottom:1px solid var(--edge);padding-bottom:5px;margin-bottom:5px}
 .tip b{font-weight:600}
 
+@media (min-width:1680px) and (min-height:1030px){.app{zoom:1.2;height:calc(100vh/1.2);min-height:0;max-width:1600px}.tip{font-size:15px;width:240px}}
 @media (max-width:1100px){
   .app{height:auto;min-height:0;grid-template-rows:none;padding:12px 16px 20px}
   .ann{grid-template-columns:repeat(3,minmax(0,1fr))}.soc{grid-column:1/-1;padding-right:8px}
@@ -201,7 +203,7 @@ code{font:13px var(--mono);color:var(--text);overflow-wrap:anywhere}
 
   <section class="chart" aria-label="State of charge over time">
     <div class="head">
-      <h2>State of charge</h2><p>The output trace takes the colour of the source in charge</p>
+      <h2>State of charge</h2><p>The output trace takes the colour of the source in charge</p><div class="lost" id="lost" role="alert" hidden></div>
       <div class="legend" id="legend" role="group" aria-label="Traces">
         <button data-k="fused" aria-pressed="true"><i class="out"></i>Output</button>
         <button data-k="gru" aria-pressed="true"><i style="--c:var(--gru)"></i>GRU</button>
@@ -210,22 +212,21 @@ code{font:13px var(--mono);color:var(--text);overflow-wrap:anywhere}
       </div>
     </div>
     <div class="well" id="socw"><canvas id="soc" tabindex="0" role="img" aria-label="State of charge chart with source ribbon and fault pins. Left and right arrow keys read exact values."></canvas>
-      <div class="msg" id="wait"><b id="waith">Waiting for telemetry</b><span>On QNX run <code>./bin/bms_supervisor -u &lt;this-pc-ip&gt;:<span id="port">5005</span></code></span></div>
-      <div class="lost" id="lost" role="alert" hidden></div></div>
+      <div class="msg" id="wait"><b id="waith">Waiting for telemetry</b><span>On QNX run <code>./bin/bms_supervisor -u &lt;this-pc-ip&gt;:<span id="port">5005</span></code></span></div></div>
   </section>
 
   <div class="bottom">
     <section class="chart" aria-label="Timing">
       <div class="reads">
         <div class="read" id="t1"><div class="v" id="v1">--</div><div class="k"><i style="--c:var(--gru)"></i>GRU response time</div><div class="h">slowest in the last second, deadline 10 ms</div></div>
-        <div class="read" id="t2"><div class="v" id="v2">--</div><div class="k"><i style="--c:var(--text)"></i>Control-loop jitter</div><div class="h">worst tick deviation in the last second</div></div>
+        <div class="read" id="t2"><div class="v" id="v2">--</div><div class="k"><i style="--c:var(--text)"></i>Control-loop jitter</div><div class="h">worst tick deviation in the last second, alarm above 1 ms</div></div>
       </div>
       <div class="well" id="timw"><canvas id="tim" tabindex="0" role="img" aria-label="GRU response time and loop jitter on a logarithmic axis, with the 10 ms deadline. Left and right arrow keys read exact values."></canvas></div>
     </section>
     <section class="chart" aria-label="Fault events">
       <div class="reads">
-        <div class="read" id="t3"><div class="v" id="v3">--</div><div class="k">GRU deadline misses</div><div class="h">each one covered by the EKF or the held value</div></div>
-        <div class="read" id="t4"><div class="v" id="v4">--</div><div class="k">GRU restarts</div><div class="h">crash or watchdog kill, then respawn</div></div>
+        <div class="read" id="t3"><div class="v" id="v3">--</div><div class="k">GRU deadline misses</div><div class="h">since supervisor start, each covered by the EKF or the held value</div></div>
+        <div class="read" id="t4"><div class="v" id="v4">--</div><div class="k">GRU restarts</div><div class="h">since supervisor start: crash or watchdog kill, then respawn</div></div>
       </div>
       <div class="well" id="logw"><ul class="events" id="events" tabindex="0" aria-label="What the supervisor did"><li class="empty">What the supervisor did appears here. Kill or hang the GRU (<code>slay soc_gru</code>) to see it respond.</li></ul></div>
     </section>
@@ -318,7 +319,7 @@ function detect(m){
 function setStatus(err){
   const down = !!lastRx && (err === true || performance.now() - lastRx > 2000);
   const set = (c, t) => { $("status").className = "mode " + c; if ($("stxt").textContent !== t) $("stxt").textContent = t; };
-  $("app").classList.toggle("stale", down);
+  if ($("app").classList.contains("stale") !== down){ $("app").classList.toggle("stale", down); repaint = true; }
   const lost = es.readyState === 1 ? "No telemetry for 2 s. Showing the last values received." : "Dashboard server disconnected. Showing the last values received; reconnecting automatically.";
   if ($("lost").hidden === down) $("lost").hidden = !down;
   if (down && $("lost").textContent !== lost) $("lost").textContent = lost;
@@ -332,11 +333,11 @@ function setStatus(err){
 setInterval(setStatus, 1000);
 
 /* ---------- canvas helpers ---------- */
-const size = {};
+const size = {}, zoom = () => $("app").currentCSSZoom || 1;
 const ro = new ResizeObserver(list => { for (const e of list) size[e.target.id] = [e.contentRect.width, e.contentRect.height]; repaint = true; });
 ro.observe($("soc")); ro.observe($("tim"));
 function setup(id){
-  const cv = $(id), [w, h] = size[id] || [0,0], d = devicePixelRatio || 1, W = Math.round(w*d), H = Math.round(h*d);
+  const cv = $(id), [w, h] = size[id] || [0,0], d = (devicePixelRatio || 1) * zoom(), W = Math.round(w*d), H = Math.round(h*d);
   if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
   const g = cv.getContext("2d"); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,w,h);
   g.font = "13px " + SANS; g.lineJoin = "round";
@@ -357,7 +358,7 @@ function timeAxis(g, X, tEnd, W, y){
   g.fillStyle = C.muted; const step = winS / (W < 600 ? 3 : 6);
   for (let s = -winS; s <= 0; s += step){
     g.textAlign = s === 0 ? "right" : s === -winS ? "left" : "center";
-    g.fillText(s === 0 ? "now" : `−${-s} s`, X(tEnd + s), y);
+    g.fillText(s === 0 ? (paused ? "paused" : $("app").classList.contains("stale") ? "last sample" : "now") : `−${-s} s`, X(tEnd + s), y);
   }
 }
 const GAP = 0.5;                 // seconds without telemetry: traces and ribbon break instead of bridging it
@@ -406,7 +407,7 @@ function drawSOC(pts){
   for (const e of pins){
     const x = Math.round(X(e.t)) + .5, f = e.kind === "fault", col = C[e.kind] || C.text, w = g.measureText(e.tag).width + 16;
     const spot = [[0,0],[0,1],[1,0],[1,1]].find(([r, l]) => { const a = l ? x - w : x;      // first free row and side
-      return a >= PADL && a + w <= x1 && taken[r].every(([c, d]) => a + w + 4 < c || a - 4 > d); });
+      return a >= PADL && a + w <= x1 && (f || !pins.some(q => q.kind === "fault" && X(q.t) > a && X(q.t) < a + w)) && taken[r].every(([c, d]) => a + w + 4 < c || a - 4 > d); });
     const [row, left] = spot || [], a = left ? x - w : x;
     const top = row === undefined ? FLAG - 6 : 4 + row*18;
     g.strokeStyle = col; g.lineWidth = f ? 2 : 1; g.setLineDash(f ? [] : [3,3]); vline(g, x, top, plotB); g.setLineDash([]);
@@ -433,6 +434,9 @@ function drawSOC(pts){
   if (show.ref){ g.strokeStyle = C.muted; g.setLineDash([6,4]); trace("ref", 0, pts.length); g.setLineDash([]); }
   g.restore();
 
+  for (let i = 1; i < pts.length; i++) if (isGap(pts, i)){
+    const a = X(pts[i-1].t), b = X(pts[i].t); if (b - a > 96){ g.fillStyle = C.muted; g.textAlign = "center"; g.fillText("no telemetry", (a + b)/2, ribY + 15); }
+  }
   // source ribbon
   g.fillStyle = C.muted; g.textAlign = "right"; g.fillText("Source", PADL - 10, ribY + 15);
   for (const s of segs){
@@ -462,7 +466,7 @@ function drawTim(pts){
   line("lat_gru_us", C.gru); line("jit_max_us", C.jit); g.restore();
   g.strokeStyle = C.fault; g.lineWidth = 1.5; g.setLineDash([7,4]); hline(g, PADL, x1, Y(10000)); g.setLineDash([]);
   g.font = "600 13px " + SANS; g.fillStyle = C.faultink; g.textAlign = "right"; g.fillText("10 ms", PADL - 10, Y(10000) + 4);
-  g.textAlign = "left"; g.strokeStyle = C.well; g.lineWidth = 4; g.strokeText("Deadline", PADL + 8, Y(10000) - 6); g.fillText("Deadline", PADL + 8, Y(10000) - 6);
+  g.textAlign = "left"; g.strokeStyle = C.well; g.lineWidth = 4; g.strokeText("Response deadline", PADL + 8, Y(10000) - 6); g.fillText("Response deadline", PADL + 8, Y(10000) - 6);
   g.font = "13px " + SANS;
   timeAxis(g, X, tEnd, W, H - 9);
   crosshair(g, X, pts, top, plotB, p => p.lat_gru_us ? [Y(p.lat_gru_us), C.gru] : null);
@@ -473,12 +477,11 @@ const fmtUs = us => us >= 1000 ? [(us/1000).toFixed(us >= 10000 ? 0 : 1), "ms"] 
 const usText = v => v ? fmtUs(v).join(" ") : "none";
 const put = (id, html) => { const e = $(id); if (e._h !== html){ e._h = html; e.innerHTML = html; } };
 const cls = (id, c) => { const e = $(id); if (e.className !== c) e.className = c; };
-const DESC = {GRU:"Not needed: the GRU is fresh and warmed up.", EKF:"Not needed: the EKF covers while the GRU is down, late or warming up.", HOLD:"No fresh estimate this tick."};
 let lastText = 0;
 function readouts(pts, now){
   const m = pts[pts.length-1]; if (!m) return;
   for (const s in SRCK) $("l" + s).classList.toggle("on", s === m.src);   // a source change shows on the very next frame
-  cls("fill", `fill k-${SRCK[m.src]} ${m.src}`); put("chdesc", DESC[m.src] || "");
+  cls("fill", `fill k-${SRCK[m.src]} ${m.src}`); put("chdesc", m.src === "HOLD" ? "No fresh estimate this tick." : "Used when neither estimator answers in time.");
   if (now - lastText < 100 && !repaint) return;                            // digits at 10 Hz stay readable
   lastText = now;
   if (!$("wait").hidden) $("wait").hidden = true;
@@ -524,13 +527,13 @@ function drawTip(pts){
     [["Output","fused"],["GRU","gru"],["EKF","ekf"]].map(([n, k]) => row(n, (p[k]*100).toFixed(2) + "%")).join("") + row("Reference", (p.ref*100).toFixed(2) + "%", "sep") +
     row("GRU response", usText(p.lat_gru_us)) + row("Loop jitter", usText(p.jit_max_us)));
   tip.hidden = false;
-  const r = $(hover.id).getBoundingClientRect(), x = r.left + PADL + hover.f*(r.width - PADL - PADR), y = hover.y ?? r.top + r.height/3;
-  tip.style.transform = `translate(${Math.round(x + 224 > innerWidth ? Math.max(4, x - 222) : x + 14)}px,${Math.round(Math.min(y + 14, innerHeight - 190))}px)`;
+  const r = $(hover.id).getBoundingClientRect(), z = zoom(), x = r.left + PADL*z + hover.f*(r.width - (PADL + PADR)*z), y = hover.y ?? r.top + r.height/3;
+  tip.style.transform = `translate(${Math.round(x + tip.offsetWidth + 16 > innerWidth ? Math.max(4, x - tip.offsetWidth - 14) : x + 14)}px,${Math.round(Math.min(y + 14, innerHeight - tip.offsetHeight - 8))}px)`;
 }
 for (const id of ["soc","tim"]){
   const cv = $(id), off = () => { hover.id = null; repaint = true; };
   cv.addEventListener("pointermove", e => { const r = cv.getBoundingClientRect();
-    hover.id = id; hover.y = e.clientY; hover.f = Math.min(1, Math.max(0, (e.clientX - r.left - PADL) / (r.width - PADL - PADR))); repaint = true; });
+    hover.id = id; hover.y = e.clientY; hover.f = Math.min(1, Math.max(0, (e.clientX - r.left - PADL*zoom()) / (r.width - (PADL + PADR)*zoom()))); repaint = true; });
   cv.addEventListener("pointerleave", off); cv.addEventListener("blur", off);
   cv.addEventListener("keydown", e => {
     if (e.key === "Escape") return off();
