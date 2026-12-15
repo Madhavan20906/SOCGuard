@@ -2,7 +2,7 @@
 
 **Category:** Automotive & Mobility · **Target:** QNX SDP 8.0, x86_64 (VMware) · **Toolchain:** `qcc` (gcc_ntox86_64)
 
-![SOCGuard dashboard (UI preview in --demo mode; replace with a screenshot from the QNX target)](docs/dashboard-demo-preview.png)
+![SOCGuard dashboard replaying telemetry recorded from the QNX 8.0 VM: the GRU misses 20 deadlines and is respawned, the EKF covers, the GRU is readmitted](docs/dashboard-demo-preview.png)
 
 ML models estimate battery state of charge (SOC) more accurately than classical filters on real, ageing cells. Nobody puts them in a production BMS because a neural network gives no timing guarantee and no safe behaviour when it hangs, crashes or returns garbage, and a BMS that goes silent can strand a vehicle or damage a pack.
 
