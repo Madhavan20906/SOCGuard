@@ -9,7 +9,7 @@
 [![QNX SDP 8.0](https://img.shields.io/badge/QNX_SDP-8.0-171C1E)](https://qnx.software/en/developers/get-started/qnx-everywhere)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4D585C)](LICENSE)
 
-**[Demo video (2:55)](VIDEO_LINK)** · **[How it uses QNX](#qnx-specific-technology-where-to-look)** · **[Results](#results-measured-on-the-qnx-80-target)** · **[Build and run](#build-and-run)**
+**[Demo video (2:56)](https://youtu.be/ywLX0Q7WM6M)** · **[How it uses QNX](#qnx-specific-technology-where-to-look)** · **[Results](#results-measured-on-the-qnx-80-target)** · **[Build and run](#build-and-run)**
 
 ![SOCGuard dashboard with telemetry from the QNX 8.0 target: the GRU misses 20 deadlines, the watchdog kills and respawns it, the EKF covers, the GRU is readmitted](docs/dashboard-demo-preview.png)
 
@@ -22,7 +22,7 @@
 | **QNX version** | QNX SDP 8.0 (QNX Everywhere licence) |
 | **Target** | QNX 8.0 x86_64, VMware VM built with `mkqnximage --type=vmware` |
 | **Toolchain** | `qcc` 12.2, `-Vgcc_ntox86_64`, from the SDP on a Windows 11 host |
-| **Proof it runs on QNX** | [Live video from the target](VIDEO_LINK), [supervisor logs and measured results](#results-measured-on-the-qnx-80-target), [file-by-file QNX evidence](#qnx-specific-technology-where-to-look) |
+| **Proof it runs on QNX** | [Live video from the target](https://youtu.be/ywLX0Q7WM6M), [supervisor logs and measured results](#results-measured-on-the-qnx-80-target), [file-by-file QNX evidence](#qnx-specific-technology-where-to-look) |
 
 ---
 
@@ -48,7 +48,7 @@ Machine-learning models estimate a battery's **state of charge (SOC)** better th
 | **Overload, real-time priorities** | `./bin/bms_load -p 10 &` | A CPU hog on every core. Supervisor at 40 and estimators at 35 are untouched: latency stays in microseconds, no new deadline misses. |
 | **Overload, naive priorities** | supervisor `-p 10 -w 10` | Same code, same hog, but the estimators now share the hog's priority. Median latency jumps from ~20 µs to ~3 ms and deadline misses pile up. |
 
-All four are in the [demo video](VIDEO_LINK), recorded live from the QNX 8.0 VM, with the dashboard badge reading **"Live from QNX target"**.
+All four are in the [demo video](https://youtu.be/ywLX0Q7WM6M), recorded live from the QNX 8.0 VM, with the dashboard badge reading **"Live from QNX target"**.
 
 ---
 
@@ -245,7 +245,7 @@ python tools/export_gru.py model/gru.pt --test data/cell_demo.csv
 | Criterion | The short answer | Evidence |
 |---|---|---|
 | **Technological Implementation** | Four cooperating QNX processes using resource managers, native message passing, kernel pulses, timer pulses, `SCHED_FIFO` with priority inheritance and process-level restart. A GRU in C99 matches PyTorch to 1.2e-7. | [QNX evidence table](#qnx-specific-technology-where-to-look), [results](#results-measured-on-the-qnx-80-target), [`src/`](src/) |
-| **Design** | A complete product: training pipeline, target runtime, live dashboard with honest mode labels, record and replay, one-command demo, plain-language event log | [The product](#the-product-not-just-the-kernel-demo), [video](VIDEO_LINK) |
+| **Design** | A complete product: training pipeline, target runtime, live dashboard with honest mode labels, record and replay, one-command demo, plain-language event log | [The product](#the-product-not-just-the-kernel-demo), [video](https://youtu.be/ywLX0Q7WM6M) |
 | **Potential Impact** | A credible path for ML estimators into safety-relevant automotive ECUs: the ML model can be as clever as it likes, because the supervisor guarantees an answer every 10 ms | [Why it matters](#why-it-matters) |
 | **Innovation & AI Creativity** | The simplex safety pattern applied to ML on a microkernel, with a reply-driven worker pattern in which no model can block the loop and the kernel itself detects crashes | [Architecture](#architecture) |
 

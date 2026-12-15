@@ -5,8 +5,8 @@
 
 **Category:** Automotive & Mobility
 **Bonus prize:** Best Use of QNX-specific Technologies
-**Repo:** https://github.com/Madhavan20906/bms-guardian
-**Video:** [FILL YouTube link]
+**Repo:** https://github.com/Madhavan20906/SOCGuard
+**Video:** https://youtu.be/ywLX0Q7WM6M
 
 ---
 
