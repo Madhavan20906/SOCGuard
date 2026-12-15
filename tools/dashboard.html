@@ -310,7 +310,7 @@ function detect(m){
     else ev = addEvent(m, "Both estimators missed this 10 ms tick (the whole VM was delayed). The output held its last value instead of stopping.", "hold", "Held");
     flap = {t:m.t, last:m.t, n:1, ev, srcs:new Set([m.src])};
   }
-  if (!jitHigh && m.jit_max_us > 1000){ jitHigh = true; addEvent(m, `Loop jitter above 1 ms (${(m.jit_max_us/1000).toFixed(1)} ms). The control loop is being delayed: check priorities.`, "jit", "Jitter"); }
+  if (!jitHigh && m.jit_max_us > 1000){ jitHigh = true; addEvent(m, `Loop jitter reached ${(m.jit_max_us/1000).toFixed(1)} ms (alarm level 1 ms): a 100 Hz tick started late. Missed deadlines, if any, are reported separately.`, "jit", "Jitter"); }
   if (jitHigh && m.jit_max_us < 300) jitHigh = false;
 }
 
